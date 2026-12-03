@@ -1,10 +1,11 @@
 import numpy as np
-import quaternions as quat
 from vqf import VQF
+
+import quaternions as quat
 
 
 def static_tilt(a):
-    """Estimate the pitch and roll of an imu when it is assumed stationary
+    """Estimate the pitch and roll of an imu when it is assumed stationary. Assumes signals in NED configuration
 
     Parameters
     ----------
@@ -17,7 +18,7 @@ def static_tilt(a):
     acc = a / np.linalg.norm(a)
     # pitch roll estimation
     pitch_am = np.arctan2(acc[0], np.sqrt(acc[1] * acc[1] + acc[2] * acc[2]))
-    roll_am = np.arctan2(acc[1], -acc[2])
+    roll_am = np.arctan2(-acc[1], -acc[2])
     rpy = np.array([roll_am, pitch_am, 0])
     return rpy
 
@@ -40,12 +41,13 @@ def yaw_from_mag(ori, m):
     """
 
     mag = m / np.linalg.norm(m)
+
     # yaw estimation
-    by = mag[2] * np.sin(ori[1]) - mag[1] * np.cos(ori[1])
-    bx = mag[0] * np.cos(ori[0]) + np.sin(ori[0]) * (
-        mag[1] * np.sin(ori[1]) + mag[2] * np.cos(ori[1])
-    )
-    yaw_am = np.arctan2(by, bx)
+    bx = mag[0] * np.cos(ori[1])
+    +mag[1] * np.sin(ori[0]) * np.sin(ori[1])
+    +mag[2] * np.cos(ori[0]) * np.cos(ori[1])
+    by = mag[1] * np.cos(ori[0]) - mag[2] * np.sin(ori[0])
+    yaw_am = np.arctan2(-by, bx)
     return yaw_am
 
 
@@ -118,9 +120,7 @@ def complementary_filter_rpy(
     yaw_am = yaw_from_mag(rpy_am_temp, m)
     rpy_am = np.array([rpy_tilt[0], rpy_tilt[1], yaw_am])
 
-    weight_adaptive = adaptive_gain(
-        acc, g=9.8094, static_alpha=0.1, function_form="sigmoid"
-    )
+    weight_adaptive = adaptive_gain(acc, g=9.8094, static_alpha=0.1, function_form="sigmoid")
     # full complementary
     # static
     rpy_out = rpy_gyro * weight + rpy_am * (1 - weight)
@@ -132,9 +132,7 @@ def complementary_filter_rpy(
 
 
 def qmag_from_mag(magfield: np.ndarray):
-    gamma = (
-        magfield[0] ** 2 + magfield[1] ** 2
-    )  # magnitude of magnetic field in in N and U plane
+    gamma = magfield[0] ** 2 + magfield[1] ** 2  # magnitude of magnetic field in in N and U plane
 
     # eq 35
     if magfield[0] >= 0:
@@ -143,15 +141,13 @@ def qmag_from_mag(magfield: np.ndarray):
                 np.sqrt(gamma + magfield[0] * np.sqrt(gamma)) / np.sqrt(2 * gamma),
                 0,
                 0,
-                magfield[1]
-                / (np.sqrt(2) * np.sqrt((gamma + magfield[0] * np.sqrt(gamma)))),
+                magfield[1] / (np.sqrt(2) * np.sqrt((gamma + magfield[0] * np.sqrt(gamma)))),
             ]
         )
     elif magfield[0] < 0:
         return np.array(
             [
-                magfield[1]
-                / (np.sqrt(2) * np.sqrt((gamma - magfield[0] * np.sqrt(gamma)))),
+                magfield[1] / (np.sqrt(2) * np.sqrt((gamma - magfield[0] * np.sqrt(gamma)))),
                 0,
                 0,
                 np.sqrt(gamma - magfield[0] * np.sqrt(gamma)) / np.sqrt(2 * gamma),
@@ -209,9 +205,7 @@ def qcomp(
     qg = qg / np.linalg.norm(qg)  # normalize - based on reccomendation from AHRS.com
 
     # roll pitch correction with qa
-    pred_grav = (
-        quat.to_rotmat(quat.inverse(qg)) @ acc
-    )  # rotmat_from_q(qg).squeeze() @ acc  # eq 43
+    pred_grav = quat.to_rotmat(quat.inverse(qg)) @ acc  # rotmat_from_q(qg).squeeze() @ acc  # eq 43
 
     # eq 47
     delta_qa = to_quaternion_form(pred_grav)
@@ -239,9 +233,7 @@ def qcomp(
             delta_qmag_filtered = LERP(alpha, delta_qmag, omega=None, type="simple")
         elif delta_qmag[0] <= mag_threshold:  # Spherical
             omega_mag = delta_qmag[0]  # np.arccos(delta_qmag[0])
-            delta_qmag_filtered = LERP(
-                alpha, delta_qmag, omega=omega_mag, type="spherical"
-            )
+            delta_qmag_filtered = LERP(alpha, delta_qmag, omega=omega_mag, type="spherical")
         q_global2local = quat.normalize(quat.product(qprime, delta_qmag_filtered))
 
     else:
@@ -286,9 +278,7 @@ def LERP(alpha, deltqa, omega, type="simple"):
         q_out = (1 - alpha) * qI + alpha * deltqa
         return quat.normalize(q_out)  # / np.linalg.norm(q_out)
     elif type == "spherical":
-        q_out = (np.sin((1 - alpha) * omega) / np.sin(omega)) * qI + (
-            np.sin(alpha * omega) / np.sin(omega)
-        ) * deltqa
+        q_out = (np.sin((1 - alpha) * omega) / np.sin(omega)) * qI + (np.sin(alpha * omega) / np.sin(omega)) * deltqa
         return quat.normalize(q_out)  # / np.linalg.norm(q_out)
     else:
         raise ValueError("type must be 'simple' or 'spherical'")
@@ -398,9 +388,7 @@ def updateIMU(q, gyr, acc, dt, k_P, k_I, b):
         b += bDot * dt  # Estimated Gyro bias (eq. 48c)
         omega = omega - b + k_P * omega_mes
     p = np.array([0.0, *omega])
-    qDot = 0.5 * quat.product(
-        q, p
-    )  # quatmult(q, p)  # Rate of change of quaternion (eqs. 45 and 48b)
+    qDot = 0.5 * quat.product(q, p)  # quatmult(q, p)  # Rate of change of quaternion (eqs. 45 and 48b)
     q += qDot * dt  # Update orientation
     q /= np.linalg.norm(q)
     return q, b
